@@ -16,7 +16,7 @@ describe('loan cost rows', () => {
       [{ id: 'x', loan_id: 'L1', payment_date: '2026-03-01', amount: 1200, principal_portion: 200, interest_portion: 1000, late_fee: 0, notes: null, created_at: '' } as any],
       [], [], projects, opts);
     expect(rows.find(r => r.costType === 'Interest')?.amount).toBe(1000);
-    expect(rows.some(r => r.costType === 'Principal')).toBe(false);
+    expect(rows.some(r => (r.costType as string) === 'Principal')).toBe(false);
     expect(rows.find(r => r.costType === 'Origination fee')?.amount).toBe(2000);
     expect(rows.every(r => r.property === '2102 Columbia Dr — 2102 Columbia Dr, Dallas TX')).toBe(true);
   });
