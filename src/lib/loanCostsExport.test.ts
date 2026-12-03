@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, it, expect } from 'bun:test';
-import { buildLoanCostRows, UNASSIGNED_PROPERTY } from './loanCostsExport';
+import { buildLoanCostRows, buildPaymentRows, UNASSIGNED_PROPERTY } from './loanCostsExport';
 
 const loan = (o: any) => ({
   id: 'L1', project_id: 'P1', lender_name: 'Kiavi', nickname: 'Rehab loan', loan_type: 'hard_money',
@@ -8,7 +8,7 @@ const loan = (o: any) => ({
   start_date: '2026-02-01', ...o,
 }) as any;
 const projects = [{ id: 'P1', name: '2102 Columbia Dr', address: '2102 Columbia Dr, Dallas TX' }];
-const opts = { from: '2026-01-01', to: '2026-12-31', includePrincipal: false };
+const opts = { from: '2026-01-01', to: '2026-12-31' };
 
 describe('loan cost rows', () => {
   it('labels each row with the property and splits interest from principal', () => {
@@ -27,5 +27,15 @@ describe('loan cost rows', () => {
   it('marks loans without a project as unassigned', () => {
     const rows = buildLoanCostRows([loan({ project_id: null })], [], [], [], projects, opts);
     expect(rows[0].property).toBe(UNASSIGNED_PROPERTY);
+  });
+  it('payment rows carry total, interest and principal; unsplit flagged', () => {
+    const pays = [
+      { loan_id: 'L1', payment_date: '2026-03-01', amount: 1200, principal_portion: 200, interest_portion: 1000, late_fee: 0, notes: null },
+      { loan_id: 'L1', payment_date: '2026-04-01', amount: 900, principal_portion: null, interest_portion: null, late_fee: 0, notes: null },
+    ] as any;
+    const rows = buildPaymentRows([loan({})], pays, projects, opts);
+    expect(rows[0]).toMatchObject({ total: 1200, interest: 1000, principal: 200 });
+    expect(rows[1].interest).toBeNull();
+    expect(rows[1].notes).toContain('Not split');
   });
 });

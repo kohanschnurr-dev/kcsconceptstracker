@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import type { Loan, LoanPayment } from '@/types/loans';
-import { buildLoanCostRows, buildLoanCostsWorkbook, downloadBlob } from '@/lib/loanCostsExport';
+import { buildLoanCostRows, buildPaymentRows, buildLoanCostsWorkbook, downloadBlob } from '@/lib/loanCostsExport';
 
 interface Props {
   open: boolean;
@@ -24,7 +24,6 @@ export function LoanCostsExportDialog({ open, onOpenChange, allLoans, filteredLo
   const [from, setFrom] = useState(`${year}-01-01`);
   const [to, setTo] = useState(`${year}-12-31`);
   const [useFilters, setUseFilters] = useState(true);
-  const [includePrincipal, setIncludePrincipal] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const loans = filtersActive && useFilters ? filteredLoans : allLoans;
@@ -50,15 +49,16 @@ export function LoanCostsExportDialog({ open, onOpenChange, allLoans, filteredLo
       if (err) throw err;
       const payments = (pay.data ?? []).map((p: any) => ({ ...p, payment_date: p.date })) as unknown as LoanPayment[];
       const rows = buildLoanCostRows(loans, payments, (ext.data ?? []) as any, (drw.data ?? []) as any, (proj.data ?? []) as any,
-        { from, to, includePrincipal });
-      if (rows.length === 0) {
+        { from, to });
+      const payRows = buildPaymentRows(loans, payments, (proj.data ?? []) as any, { from, to });
+      if (rows.length === 0 && payRows.length === 0) {
         toast({ title: 'Nothing to export', description: 'No loan costs fall in that date range.' });
         return;
       }
-      const blob = await buildLoanCostsWorkbook(rows, { from, to, includePrincipal });
+      const blob = await buildLoanCostsWorkbook(payRows, rows, { from, to });
       const label = from.slice(0, 4) === to.slice(0, 4) ? from.slice(0, 4) : `${from}_to_${to}`;
       downloadBlob(blob, `Loan-Costs-${label}.xlsx`);
-      toast({ title: 'Export ready', description: `${rows.length} loan costs exported.` });
+      toast({ title: 'Export ready', description: `${payRows.length} payments and ${rows.length} cost lines exported.` });
       onOpenChange(false);
     } catch (e: any) {
       toast({ title: 'Export failed', description: e?.message ?? 'Please try again.', variant: 'destructive' });
@@ -72,10 +72,10 @@ export function LoanCostsExportDialog({ open, onOpenChange, allLoans, filteredLo
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <FileSpreadsheet className="h-5 w-5 text-primary" /> Export loan costs for CPA
+            <FileSpreadsheet className="h-5 w-5 text-primary" /> Export loan payments for CPA
           </DialogTitle>
           <DialogDescription>
-            Excel file with every interest charge, fee and closing cost, labeled by property, plus a totals-by-property sheet.
+            Excel file with every payment (total, interest, principal), plus fees and closing costs, all labeled by property, with totals by property.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -95,13 +95,6 @@ export function LoanCostsExportDialog({ open, onOpenChange, allLoans, filteredLo
               <Switch id="lc-filters" checked={useFilters} onCheckedChange={setUseFilters} />
             </div>
           )}
-          <div className="flex items-center justify-between gap-3 border border-border rounded-sm p-3">
-            <div>
-              <Label htmlFor="lc-principal" className="text-sm">Include principal</Label>
-              <p className="text-xs text-muted-foreground">Principal pays down the balance and isn't a loan cost.</p>
-            </div>
-            <Switch id="lc-principal" checked={includePrincipal} onCheckedChange={setIncludePrincipal} />
-          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>

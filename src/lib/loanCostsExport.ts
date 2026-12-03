@@ -4,8 +4,6 @@ import { getEffectivePayments } from '@/lib/loanPayments';
 
 export type LoanCostType =
   | 'Interest'
-  | 'Principal'
-  | 'Payment (not split)'
   | 'Late fee'
   | 'Origination fee'
   | 'Closing costs'
@@ -14,8 +12,19 @@ export type LoanCostType =
 
 export const COST_TYPE_ORDER: LoanCostType[] = [
   'Interest', 'Late fee', 'Origination fee', 'Closing costs', 'Extension fee', 'Draw fee',
-  'Payment (not split)', 'Principal',
 ];
+
+export interface PaymentRow {
+  date: string;
+  property: string;
+  lender: string;
+  loan: string;
+  total: number;
+  interest: number | null;
+  principal: number | null;
+  lateFee: number;
+  notes: string;
+}
 
 export interface LoanCostRow {
   date: string;
@@ -34,7 +43,6 @@ export interface ExportProject { id: string; name: string; address: string | nul
 export interface BuildOptions {
   from: string; // YYYY-MM-DD inclusive
   to: string;
-  includePrincipal: boolean;
 }
 
 export const UNASSIGNED_PROPERTY = 'Unassigned / Business';
@@ -69,7 +77,6 @@ export function buildLoanCostRows(
     const push = (date: string, costType: LoanCostType, amount: number, notes = '') => {
       const a = r2(Number(amount) || 0);
       if (a <= 0 || !inRange(date)) return;
-      if (costType === 'Principal' && !opts.includePrincipal) return;
       rows.push({ ...base, date, costType, amount: a, notes });
     };
 
@@ -89,12 +96,7 @@ export function buildLoanCostRows(
       const principal = Number(p.principal_portion) || 0;
       const interest = Number(p.interest_portion) || 0;
       const late = Number(p.late_fee) || 0;
-      if (principal || interest) {
-        push(p.payment_date, 'Interest', interest, note);
-        push(p.payment_date, 'Principal', principal, note);
-      } else {
-        push(p.payment_date, 'Payment (not split)', (Number(p.amount) || 0) - late, note);
-      }
+      if (principal || interest) push(p.payment_date, 'Interest', interest, note);
       push(p.payment_date, 'Late fee', late, note);
     }
 
@@ -117,11 +119,81 @@ export function buildLoanCostRows(
   return rows;
 }
 
+export function buildPaymentRows(
+  loans: Loan[],
+  payments: LoanPayment[],
+  projects: ExportProject[],
+  opts: BuildOptions,
+): PaymentRow[] {
+  const projMap = new Map(projects.map(p => [p.id, p]));
+  const rows: PaymentRow[] = [];
+  for (const loan of loans) {
+    const mine = payments.filter(p => p.loan_id === loan.id);
+    for (const p of getEffectivePayments(loan, mine)) {
+      const d = p.payment_date;
+      if (!d || d < opts.from || d > opts.to) continue;
+      const total = r2(Number(p.amount) || 0);
+      if (total <= 0) continue;
+      const principal = Number(p.principal_portion) || 0;
+      const interest = Number(p.interest_portion) || 0;
+      const split = !!(principal || interest);
+      const notes = [
+        p.notes,
+        (p as { is_virtual?: boolean }).is_virtual ? 'Scheduled payment' : '',
+        split ? '' : 'Not split',
+      ].filter(Boolean).join(' · ');
+      rows.push({
+        date: d,
+        property: propertyLabel(loan, projMap),
+        lender: loan.lender_name ?? '',
+        loan: loan.nickname || loan.loan_type || '',
+        total,
+        interest: split ? r2(interest) : null,
+        principal: split ? r2(principal) : null,
+        lateFee: r2(Number(p.late_fee) || 0),
+        notes,
+      });
+    }
+  }
+  rows.sort((a, b) => a.property.localeCompare(b.property) || a.date.localeCompare(b.date));
+  return rows;
+}
+
 const CURRENCY = '$#,##0.00;($#,##0.00);"-"';
 const FONT = { name: 'Arial', size: 10 };
 
-export async function buildLoanCostsWorkbook(rows: LoanCostRow[], opts: BuildOptions): Promise<Blob> {
+const toDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const colL = (i: number) => String.fromCharCode(65 + i);
+const fontAll = (ws: ExcelJS.Worksheet) => ws.eachRow(row => row.eachCell(c => { c.font = { ...FONT, bold: !!c.font?.bold, italic: !!c.font?.italic }; }));
+
+export async function buildLoanCostsWorkbook(payRows: PaymentRow[], rows: LoanCostRow[], opts: BuildOptions): Promise<Blob> {
   const wb = new ExcelJS.Workbook();
+
+  // Payments
+  const pw = wb.addWorksheet('Payments', { views: [{ state: 'frozen', ySplit: 1 }] });
+  pw.columns = [
+    { header: 'Date', key: 'date', width: 12 },
+    { header: 'Property', key: 'property', width: 44 },
+    { header: 'Lender', key: 'lender', width: 24 },
+    { header: 'Loan', key: 'loan', width: 24 },
+    { header: 'Total Paid', key: 'total', width: 14 },
+    { header: 'Interest', key: 'interest', width: 14 },
+    { header: 'Principal', key: 'principal', width: 14 },
+    { header: 'Late Fee', key: 'lateFee', width: 12 },
+    { header: 'Notes', key: 'notes', width: 36 },
+  ];
+  for (const r of payRows) pw.addRow({ ...r, date: toDate(r.date) });
+  const pLast = Math.max(payRows.length + 1, 2);
+  pw.getColumn('date').numFmt = 'mm/dd/yyyy';
+  ['total', 'interest', 'principal', 'lateFee'].forEach(k => { pw.getColumn(k).numFmt = CURRENCY; });
+  pw.getRow(1).font = { bold: true };
+  pw.autoFilter = { from: 'A1', to: `I${pLast}` };
+  const ptr = pw.addRow({ loan: 'Total', ...Object.fromEntries(['E', 'F', 'G', 'H'].map((c, i) =>
+    [['total', 'interest', 'principal', 'lateFee'][i], { formula: `SUBTOTAL(9,${c}2:${c}${pLast})` }])) });
+  ptr.font = { bold: true };
+  fontAll(pw);
+
+  // Loan costs (interest + fees)
   const ws = wb.addWorksheet('Loan Costs', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = [
     { header: 'Date', key: 'date', width: 12 },
@@ -132,55 +204,53 @@ export async function buildLoanCostsWorkbook(rows: LoanCostRow[], opts: BuildOpt
     { header: 'Amount', key: 'amount', width: 14 },
     { header: 'Notes', key: 'notes', width: 40 },
   ];
-  for (const r of rows) {
-    const [y, m, d] = r.date.split('-').map(Number);
-    ws.addRow({ ...r, date: new Date(Date.UTC(y, m - 1, d)) });
-  }
+  for (const r of rows) ws.addRow({ ...r, date: toDate(r.date) });
+  const last = Math.max(rows.length + 1, 2);
   ws.getColumn('date').numFmt = 'mm/dd/yyyy';
   ws.getColumn('amount').numFmt = CURRENCY;
-  ws.eachRow(row => row.eachCell(c => { c.font = FONT; }));
-  ws.getRow(1).font = { ...FONT, bold: true };
-  ws.autoFilter = { from: 'A1', to: `G${Math.max(rows.length + 1, 1)}` };
-  const last = rows.length + 1;
-  const totalRow = ws.addRow({ costType: 'Total', amount: { formula: `SUBTOTAL(9,F2:F${last})` } });
-  totalRow.font = { ...FONT, bold: true };
+  ws.getRow(1).font = { bold: true };
+  ws.autoFilter = { from: 'A1', to: `G${last}` };
+  ws.addRow({ costType: 'Total', amount: { formula: `SUBTOTAL(9,F2:F${last})` } }).font = { bold: true };
+  fontAll(ws);
 
-  // By Property summary with SUMIFS formulas pointing at the detail sheet
+  // By Property
   const sum = wb.addWorksheet('By Property', { views: [{ state: 'frozen', ySplit: 2 }] });
   const types = COST_TYPE_ORDER.filter(t => rows.some(r => r.costType === t));
-  const props = [...new Set(rows.map(r => r.property))].sort();
-  sum.getCell('A1').value = `Loan costs ${opts.from} to ${opts.to}`;
-  sum.getCell('A1').font = { ...FONT, bold: true, size: 12 };
-  const header = sum.getRow(2);
-  header.values = ['Property', ...types, 'Total'];
-  header.font = { ...FONT, bold: true };
-  sum.getColumn(1).width = 44;
-  const colL = (i: number) => String.fromCharCode(65 + i);
+  const props = [...new Set([...payRows.map(r => r.property), ...rows.map(r => r.property)])].sort();
+  sum.getCell('A1').value = `Loan payments & costs ${opts.from} to ${opts.to}`;
+  const headers = ['Property', 'Total Paid', 'Interest Paid', 'Principal Paid', ...types, 'Total Loan Costs'];
+  sum.getRow(2).values = headers;
+  const P = (col: string, r: number) => `SUMIFS(Payments!$${col}$2:$${col}$${pLast},Payments!$B$2:$B$${pLast},$A${r})`;
   props.forEach((p, pi) => {
     const r = pi + 3;
     sum.getCell(`A${r}`).value = p;
-    types.forEach((t, ti) => {
-      sum.getCell(`${colL(ti + 1)}${r}`).value = {
-        formula: `SUMIFS('Loan Costs'!$F$2:$F$${last},'Loan Costs'!$B$2:$B$${last},$A${r},'Loan Costs'!$E$2:$E$${last},${colL(ti + 1)}$2)`,
+    sum.getCell(`B${r}`).value = { formula: P('E', r) };
+    sum.getCell(`C${r}`).value = { formula: P('F', r) };
+    sum.getCell(`D${r}`).value = { formula: P('G', r) };
+    types.forEach((_, ti) => {
+      const c = colL(ti + 4);
+      sum.getCell(`${c}${r}`).value = {
+        formula: `SUMIFS('Loan Costs'!$F$2:$F$${last},'Loan Costs'!$B$2:$B$${last},$A${r},'Loan Costs'!$E$2:$E$${last},${c}$2)`,
       };
     });
-    if (types.length) sum.getCell(`${colL(types.length + 1)}${r}`).value = { formula: `SUM(B${r}:${colL(types.length)}${r})` };
+    const tc = colL(types.length + 4);
+    sum.getCell(`${tc}${r}`).value = types.length ? { formula: `SUM(E${r}:${colL(types.length + 3)}${r})` } : 0;
   });
   const tr = props.length + 3;
   sum.getCell(`A${tr}`).value = 'Grand Total';
-  for (let i = 1; i <= types.length + 1; i++) {
+  for (let i = 1; i < headers.length; i++) {
     const c = colL(i);
-    sum.getCell(`${c}${tr}`).value = { formula: `SUM(${c}3:${c}${tr - 1})` };
+    sum.getCell(`${c}${tr}`).value = { formula: `SUM(${c}3:${c}${Math.max(tr - 1, 3)})` };
   }
-  for (let i = 2; i <= types.length + 2; i++) { sum.getColumn(i).width = 16; sum.getColumn(i).numFmt = CURRENCY; }
-  sum.eachRow(row => row.eachCell(c => { c.font = { ...FONT, bold: !!(c.font?.bold) }; }));
-  sum.getRow(tr).font = { ...FONT, bold: true };
-  sum.getRow(2).font = { ...FONT, bold: true };
+  sum.getColumn(1).width = 44;
+  for (let i = 2; i <= headers.length; i++) { sum.getColumn(i).width = 16; sum.getColumn(i).numFmt = CURRENCY; }
+  sum.getCell(`A${tr + 2}`).value = 'Total Loan Costs = interest + fees. Principal repays the balance and is not a cost. "Not split" payments on the Payments sheet have no interest breakdown recorded.';
+  sum.getCell(`A${tr + 2}`).font = { italic: true };
+  sum.getRow(2).font = { bold: true };
+  sum.getRow(tr).font = { bold: true };
+  sum.getCell('A1').font = { bold: true };
+  fontAll(sum);
   sum.getCell('A1').font = { ...FONT, bold: true, size: 12 };
-  if (types.includes('Principal')) {
-    sum.getCell(`A${tr + 2}`).value = 'Note: Principal repays the loan balance and is shown for reference; it is not an interest or finance cost.';
-    sum.getCell(`A${tr + 2}`).font = { ...FONT, italic: true };
-  }
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
