@@ -1,2 +1,2 @@
 # Architecture rules
-- Parse Excel receipt workbooks locally using ExcelJS, then commit reviewed receipts and items through a SECURITY INVOKER atomic RPC; this preserves queue matching, RLS, and prevents partial or repeated imports.
+- Parse Excel receipt workbooks locally using ExcelJS, then commit reviewed receipts and items through a SECURITY INVOKER atomic RPC; this preserves queue matching, RLS, and prevents partial or repeated imports.- Loan cost CPA export builds rows in pure `src/lib/loanCostsExport.ts` (tested) and the workbook in-browser with ExcelJS using SUMIFS summaries; keeps totals auditable by the CPA.

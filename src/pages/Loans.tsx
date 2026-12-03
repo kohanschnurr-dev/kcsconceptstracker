@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Landmark, Plus, GitCompareArrows } from 'lucide-react';
+import { Landmark, Plus, GitCompareArrows, FileSpreadsheet } from 'lucide-react';
+import { LoanCostsExportDialog } from '@/components/loans/LoanCostsExportDialog';
 import { useQuery } from '@tanstack/react-query';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,7 @@ export default function Loans() {
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<LoanStatus | 'all'>('active');
   const [includeInterest, setIncludeInterest] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const toggleCompare = useCallback((id: string) => {
     setCompareIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : prev.length < 3 ? [...prev, id] : prev);
@@ -151,10 +153,22 @@ export default function Loans() {
                 {compareMode ? 'Exit Compare' : 'Compare'}
               </Button>
             )}
+            {loans.length > 0 && (
+              <Button variant="outline" onClick={() => setExportOpen(true)}>
+                <FileSpreadsheet className="h-4 w-4 mr-1.5" /> Export for CPA
+              </Button>
+            )}
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="h-4 w-4 mr-1.5" /> Add Loan
             </Button>
           </div>
+          <LoanCostsExportDialog
+            open={exportOpen}
+            onOpenChange={setExportOpen}
+            allLoans={loans}
+            filteredLoans={visibleLoans}
+            filtersActive={projectTypeFilter !== 'all' || purposeFilter !== 'all' || statusFilter !== 'all'}
+          />
         </div>
 
         {/* Page-wide project-type filter — drives stats, table, and charts */}
