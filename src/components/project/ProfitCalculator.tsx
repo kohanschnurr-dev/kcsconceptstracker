@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import type { ProjectType } from '@/types';
+import { useProjectLoanInterest } from '@/hooks/useProjectLoanInterest';
 
 type CostMode = 'pct' | 'flat' | 'actual';
 
@@ -103,7 +104,10 @@ export function ProfitCalculator({
   };
 
   const closingCosts = closingMode === 'actual' ? transactionCostActual : closingMode === 'pct' ? arv * (closingPct / 100) : closingFlat;
-  const holdingCosts = holdingMode === 'actual' ? holdingCostActual : holdingMode === 'pct' ? purchasePrice * (holdingPct / 100) : holdingFlat;
+  const { data: interestData } = useProjectLoanInterest(projectId);
+  const loanInterest = interestData?.total ?? 0;
+  const monthlyCarry = holdingMode === 'actual' ? holdingCostActual : holdingMode === 'pct' ? purchasePrice * (holdingPct / 100) : holdingFlat;
+  const holdingCosts = monthlyCarry + loanInterest;
 
   const estimatedInvestment = purchasePrice + totalBudget;
   const estimatedTotalCosts = estimatedInvestment + closingCosts + holdingCosts;
@@ -202,17 +206,33 @@ export function ProfitCalculator({
               <Label htmlFor="holding-costs" className="mb-0">Holding Costs</Label>
               {renderModeToggle(holdingMode, setHoldingMode)}
             </div>
-            <FormulaInput
-              id="holding-costs"
-              type="number"
-              value={holdingMode === 'actual' ? holdingCostActual : holdingMode === 'pct' ? (holdingPct || '') : (holdingFlat || '')}
-              onChange={(e) => holdingMode === 'pct' ? setHoldingPct(Number(e.target.value)) : setHoldingFlat(Number(e.target.value))}
-              placeholder="0"
-              disabled={holdingMode === 'actual'}
-            />
-            <p className="text-xs text-muted-foreground mt-1">
-              {renderCostHelperText(holdingMode, holdingPct, holdingCosts, 'PP')}
-            </p>
+            <div className="space-y-2 rounded-sm border border-border p-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">Loan interest</span>
+                <span className="font-mono text-sm">{formatCurrency(loanInterest)}</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground -mt-1">
+                {interestData?.loanCount ? `Accrued to date from ${interestData.loanCount} linked loan${interestData.loanCount > 1 ? 's' : ''}` : 'No loans linked to this project'}
+              </p>
+              <div>
+                <Label htmlFor="holding-costs" className="text-xs text-muted-foreground mb-1 block">Monthly costs (taxes, insurance, utilities)</Label>
+                <FormulaInput
+                  id="holding-costs"
+                  type="number"
+                  value={holdingMode === 'actual' ? holdingCostActual : holdingMode === 'pct' ? (holdingPct || '') : (holdingFlat || '')}
+                  onChange={(e) => holdingMode === 'pct' ? setHoldingPct(Number(e.target.value)) : setHoldingFlat(Number(e.target.value))}
+                  placeholder="0"
+                  disabled={holdingMode === 'actual'}
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  {renderCostHelperText(holdingMode, holdingPct, monthlyCarry, 'PP')}
+                </p>
+              </div>
+              <div className="flex items-center justify-between border-t border-border pt-1.5 text-xs">
+                <span className="text-muted-foreground">Total holding</span>
+                <span className="font-mono font-semibold">{formatCurrency(holdingCosts)}</span>
+              </div>
+            </div>
           </div>
         </div>
 
