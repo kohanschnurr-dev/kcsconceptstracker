@@ -176,7 +176,11 @@ export function useLoanDetail(loanId: string) {
         if (error) throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['loan_draws', loanId] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['loan_draws', loanId] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['project-loan-interest'] });
+    },
     onError: (e: Error) => toast({ title: 'Error saving draw', description: e.message, variant: 'destructive' }),
   });
 
@@ -185,7 +189,11 @@ export function useLoanDetail(loanId: string) {
       const { error } = await drawsTable().delete().eq('id', id);
       if (error) throw error;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['loan_draws', loanId] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['loan_draws', loanId] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['project-loan-interest'] });
+    },
   });
 
   const addPayment = useMutation({

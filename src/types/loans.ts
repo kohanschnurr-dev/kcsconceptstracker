@@ -873,7 +873,9 @@ export function buildInterestSchedule({
     const interestAccrued = balance * dailyRate * days;
     cumulativeInterestAccrued += interestAccrued;
 
-    if (e.drawAmount && (e.kind === 'start' || e.kind === 'draw' || e.kind === 'pending_draw')) {
+    // Unreceived draws stay visible in the schedule but do not accrue interest
+    // or increase disbursed principal unless explicitly included in a scenario.
+    if (e.drawAmount && (e.kind === 'start' || e.kind === 'draw' || (e.kind === 'pending_draw' && scenario?.includePendingDraws))) {
       balance += e.drawAmount;
       totalDisbursed += e.drawAmount;
     }

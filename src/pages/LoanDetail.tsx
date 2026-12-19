@@ -338,6 +338,7 @@ export default function LoanDetail() {
                         <div key={d.id} className="flex justify-between text-sm">
                           <span className="text-muted-foreground">
                             Draw #{d.draw_number}{d.milestone_name ? ` — ${d.milestone_name}` : ''}
+                            <span className="block text-xs">{d.status === 'funded' ? 'Funded — included' : 'Not funded — excluded'}</span>
                           </span>
                           <span className="font-medium">{fmt(d.draw_amount)}</span>
                         </div>
@@ -346,6 +347,7 @@ export default function LoanDetail() {
                         <span>Total</span>
                         <span>{fmt(loanAmountValue)}</span>
                       </div>
+                      <p className="text-xs text-muted-foreground">Only funded draws increase the loan amount and accrue interest.</p>
                     </div>
                   </PopoverContent>
                 </Popover>

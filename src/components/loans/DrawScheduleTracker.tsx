@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { format } from 'date-fns';
 import { Plus, Trash2, TrendingUp, Calculator, CalendarIcon, Pencil, Check, X } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -104,7 +105,13 @@ export function DrawScheduleTracker({
   const handleSaveNew = () => {
     if (!newDraw.draw_amount) return;
     onUpsert(
-      { ...newDraw, draw_number: draws.length + 1, draw_amount: newDraw.draw_amount!, loan_id: loanId } as any,
+      {
+        ...newDraw,
+        date_funded: newDraw.status === 'funded' ? (newDraw.expected_date || format(new Date(), 'yyyy-MM-dd')) : null,
+        draw_number: draws.length + 1,
+        draw_amount: newDraw.draw_amount!,
+        loan_id: loanId,
+      } as any,
       loanId,
     );
     setAddingNew(false);
@@ -123,6 +130,9 @@ export function DrawScheduleTracker({
               </Button>
             )}
           </div>
+          <p className="text-sm text-muted-foreground mt-2">
+            Only Funded draws update the loan amount, balance, and interest above. Approved draws are not included until the money is received.
+          </p>
           {totalDrawAmount != null && totalDrawAmount > 0 && (
             <div className="mt-4 space-y-2">
               <div className="flex justify-between text-sm text-muted-foreground">
@@ -322,6 +332,11 @@ export function DrawScheduleTracker({
                               </SelectContent>
                             </Select>
                           )}
+                          {!readOnly && draw.status === 'approved' && (
+                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleStatusChange(draw, 'funded')}>
+                              Mark funded
+                            </Button>
+                          )}
                           {draw.interest_rate_override != null && loan && draw.interest_rate_override !== loan.interest_rate && (
                             <Badge variant="secondary" className="text-xs">@ {draw.interest_rate_override}%</Badge>
                           )}
@@ -390,6 +405,17 @@ export function DrawScheduleTracker({
                       />
                     </PopoverContent>
                   </Popover>
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground" htmlFor="new-draw-status">Status</Label>
+                  <Select value={newDraw.status} onValueChange={status => setNewDraw(d => ({ ...d, status: status as DrawStatus }))}>
+                    <SelectTrigger id="new-draw-status" className="mt-1 h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(DRAW_STATUS_CONFIG).map(([value, config]) => (
+                        <SelectItem key={value} value={value}>{config.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
