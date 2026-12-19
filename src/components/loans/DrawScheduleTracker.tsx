@@ -35,6 +35,7 @@ export function DrawScheduleTracker({
   draws, totalDrawAmount, onUpsert, onDelete, loanId, loan, readOnly = false, extensionMonths = 0,
 }: DrawScheduleTrackerProps) {
   const [addingNew, setAddingNew] = useState(false);
+  const [interestView, setInterestView] = useState<'today' | 'maturity'>('today');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<LoanDraw>>({});
   const [newDraw, setNewDraw] = useState<Partial<LoanDraw>>({
@@ -55,7 +56,7 @@ export function DrawScheduleTracker({
   const pctFunded = totalDrawAmount ? (totalFunded / totalDrawAmount) * 100 : 0;
 
   const interestResult: DrawInterestResult | null = loan
-    ? buildDrawInterestSchedule(loan, draws, extensionMonths)
+    ? buildDrawInterestSchedule(loan, draws, extensionMonths, interestView === 'today' ? format(new Date(), 'yyyy-MM-dd') : undefined)
     : null;
 
   const handleStatusChange = (draw: LoanDraw, status: DrawStatus) => {
@@ -445,12 +446,18 @@ export function DrawScheduleTracker({
       {interestResult && interestResult.periods.length > 0 && (
         <Card className="glass-card">
           <CardHeader className="pb-4">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
               <Calculator className="h-5 w-5 text-primary" />
               <CardTitle className="text-lg">Interest Accrual by Draw</CardTitle>
+              </div>
+              <div className="flex gap-1 rounded-sm border border-border p-1" role="group" aria-label="Draw interest date range">
+                <Button size="sm" variant={interestView === 'today' ? 'default' : 'ghost'} aria-pressed={interestView === 'today'} onClick={() => setInterestView('today')}>Through today</Button>
+                <Button size="sm" variant={interestView === 'maturity' ? 'default' : 'ghost'} aria-pressed={interestView === 'maturity'} onClick={() => setInterestView('maturity')}>Through maturity</Button>
+              </div>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Interest calculated on cumulative funded balance between draws
+              {interestView === 'today' ? 'Interest on each funded draw through today.' : 'Projected interest on each funded draw through loan maturity.'} Before interest payments; switching views does not change your loan.
             </p>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -458,7 +465,7 @@ export function DrawScheduleTracker({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="rounded-xl border border-border bg-card p-4 text-center">
                 <p className="text-xl font-bold text-warning">{fmtExact(interestResult.totalInterest)}</p>
-                <p className="text-sm text-muted-foreground mt-1">Total Accrued Interest</p>
+                <p className="text-sm text-muted-foreground mt-1">{interestView === 'today' ? 'Draw Interest to Date' : 'Projected Draw Interest'}</p>
               </div>
               <div className="rounded-xl border border-border bg-card p-4 text-center">
                 <p className="text-xl font-bold text-destructive">{fmtExact(interestResult.totalFees)}</p>

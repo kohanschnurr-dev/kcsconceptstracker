@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, it } from 'bun:test';
-import { buildInterestSchedule } from '../types/loans';
+import { buildInterestSchedule, buildDrawInterestSchedule } from '../types/loans';
 
 const loan = {
   original_amount: 100000, interest_rate: 12, interest_calc_method: 'actual_360',
@@ -13,6 +13,18 @@ const draw = {
 const args = { loan, payments: [], extensions: [], asOf: new Date('2026-10-01T12:00:00') };
 
 describe('draw funding and current loan interest', () => {
+  it('limits draw interest to the selected current date', () => {
+    const result = buildDrawInterestSchedule(loan, [{ ...draw, status: 'funded' }], 0, '2026-10-01')!;
+    expect(result.periods[0].endDate).toBe('2026-10-01');
+    expect(result.periods[0].days).toBe(15);
+    expect(result.totalInterest).toBeCloseTo(250, 2);
+  });
+  it('keeps the maturity projection available separately', () => {
+    const result = buildDrawInterestSchedule(loan, [{ ...draw, status: 'funded' }])!;
+    expect(result.periods[0].endDate).toBe('2027-09-01');
+    expect(result.periods[0].days).toBe(350);
+    expect(result.totalInterest).toBeCloseTo(5833.333333, 2);
+  });
   it('does not charge interest on approved draws even with a funded date entered', () => {
     const result = buildInterestSchedule({ ...args, draws: [draw] });
     expect(result.currentUnpaidInterest).toBeCloseTo(1000, 2);

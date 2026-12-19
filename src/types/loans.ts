@@ -433,6 +433,7 @@ export function buildDrawInterestSchedule(
   loan: Pick<Loan, 'interest_rate' | 'interest_calc_method' | 'maturity_date' | 'start_date'>,
   draws: LoanDraw[],
   extensionMonths: number = 0,
+  throughDate?: string,
 ): DrawInterestResult | null {
   const funded = draws
     .filter(d => d.status === 'funded' && (d.date_funded || d.expected_date))
@@ -441,10 +442,12 @@ export function buildDrawInterestSchedule(
   if (funded.length === 0) return null;
 
   const dayBasis = loan.interest_calc_method === 'actual_365' ? 365 : 360;
-  const maturity = new Date(loan.maturity_date);
+  const maturity = parseLocal(loan.maturity_date);
   if (extensionMonths > 0) {
     maturity.setMonth(maturity.getMonth() + extensionMonths);
   }
+  const endDate = throughDate ? parseLocal(throughDate) : maturity;
+  const endDateString = throughDate ?? `${maturity.getFullYear()}-${String(maturity.getMonth() + 1).padStart(2, '0')}-${String(maturity.getDate()).padStart(2, '0')}`;
 
   const periods: DrawInterestPeriod[] = [];
   let maxDays = 0;
@@ -455,10 +458,10 @@ export function buildDrawInterestSchedule(
     const dailyRate = (effectiveRate / 100) / dayBasis;
 
     const drawDate = draw.date_funded ?? draw.expected_date!;
-    const periodStart = new Date(drawDate);
+    const periodStart = parseLocal(drawDate);
 
     const days = Math.max(
-      Math.round((maturity.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)),
+      Math.round((endDate.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)),
       0,
     );
 
@@ -471,7 +474,7 @@ export function buildDrawInterestSchedule(
     periods.push({
       label: `Draw #${draw.draw_number}${nameSuffix}`,
       startDate: drawDate,
-      endDate: maturity.toISOString().split('T')[0],
+      endDate: endDateString,
       days,
       balance: draw.draw_amount,
       interest,
