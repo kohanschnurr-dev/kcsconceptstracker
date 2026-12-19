@@ -958,3 +958,11 @@ function parseLocal(d: string): Date {
 function formatUsd(v: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(v);
 }
+
+/**
+ * Interest accrued from loan start through today (paid + unpaid). Unlike
+ * `totalInterestAccrued`, this excludes the projection out to maturity.
+ */
+export function interestAccruedToDate(result: InterestLedgerResult): number {
+  return result.rows.filter(r => !r.isFuture).reduce((s, r) => s + r.interestAccrued, 0);
+}

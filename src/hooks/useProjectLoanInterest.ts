@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { buildInterestSchedule, type Loan, type LoanDraw, type LoanPayment } from '@/types/loans';
+import { buildInterestSchedule, interestAccruedToDate, type Loan, type LoanDraw, type LoanPayment } from '@/types/loans';
 
 /**
  * Total interest accrued to date (paid + unpaid) across every loan linked to a
@@ -28,7 +28,7 @@ export function useProjectLoanInterest(projectId: string) {
           .map(p => ({ ...p, payment_date: p.payment_date ?? p.date })) as LoanPayment[];
         const draws = ((drawRes.data || []) as any[]).filter(d => d.loan_id === loan.id) as LoanDraw[];
         const exts = ((extRes.data || []) as any[]).filter(e => e.loan_id === loan.id);
-        total += buildInterestSchedule({ loan: loan as Loan, payments, draws, extensions: exts }).totalInterestAccrued;
+        total += interestAccruedToDate(buildInterestSchedule({ loan: loan as Loan, payments, draws, extensions: exts }));
       }
       return { total, loanCount: loans.length };
     },
