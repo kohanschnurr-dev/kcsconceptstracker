@@ -2,6 +2,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { format } from 'date-fns';
 import { parseDateString, formatDisplayDate } from '@/lib/dateUtils';
+import { projectOverviewSpending } from '@/lib/projectOverviewSpending';
 import { arrayMove, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
@@ -206,6 +207,7 @@ export default function ProjectDetail() {
   const [allExpensesForExport, setAllExpensesForExport] = useState<DBExpense[]>([]);
   const [dailyLogs, setDailyLogs] = useState<DBDailyLog[]>([]);
   const [constructionSpent, setConstructionSpent] = useState(0);
+  const [totalSpent, setTotalSpent] = useState(0);
   const [transactionCostActual, setTransactionCostActual] = useState(0);
   const [holdingCostActual, setHoldingCostActual] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -438,6 +440,7 @@ export default function ProjectDetail() {
     setCategories(categoriesWithSpent);
     setExpenses(expensesData);
     setConstructionSpent(constructionOnlySpent);
+    setTotalSpent(projectOverviewSpending(expensesData, qbExpensesData));
     setTransactionCostActual(txActual);
     setHoldingCostActual(holdActual);
     setAllExpensesForExport(combinedExpenses);
@@ -452,7 +455,6 @@ export default function ProjectDetail() {
   // Calculate total budget - prefer project-level total_budget when set, fall back to category sum
   const categoryTotal = categories.reduce((sum, cat) => sum + Number(cat.estimated_budget), 0);
   const totalBudget = (project?.total_budget ?? 0) > 0 ? project!.total_budget : categoryTotal;
-  const totalSpent = categories.reduce((sum, cat) => sum + cat.actualSpent, 0);
   const percentSpent = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
   const remaining = totalBudget - totalSpent;
 
@@ -978,6 +980,7 @@ export default function ProjectDetail() {
                 <span className="text-sm text-muted-foreground">Total Spent</span>
               </div>
               <p className="text-2xl font-bold font-mono text-warning">{formatCurrency(totalSpent)}</p>
+              <p className="text-xs text-muted-foreground mt-1">Excludes loan and monthly holding costs</p>
             </CardContent>
           </Card>
 
